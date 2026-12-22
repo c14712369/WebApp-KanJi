@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useAppStore } from '../../store/appStore';
 import { showToast } from '../../lib/utils';
-import { APP_IDENTITY_KEY } from '../../lib/constants';
+import { APP_IDENTITY_KEY, LEDGER_OWNER_KEY } from '../../lib/constants';
 import { supabase } from '../../lib/supabaseClient';
 
 const DEFAULT_COLOR = '#C17B2E';
@@ -82,13 +82,14 @@ export function applyStoredIdentity() {
 
 export default function IdentityModal({ onClose }) {
   const { 
-    triggerSync, 
+    setAppIdentity,
     currentUser, 
     lastLocalUpdate, 
     lifeExpenses, 
     items, 
     projects,
     loadFromCloud,
+    requestSync,
     setIsSyncing 
   } = useAppStore();
 
@@ -144,7 +145,11 @@ export default function IdentityModal({ onClose }) {
       if (error) {
         showToast('強制還原失敗：' + error.message, 'error');
       } else if (data?.app_data) {
-        loadFromCloud(data.app_data);
+        // 雲端沒有值的設定（例如預設薪資）不拿來清掉本機的
+        const settings = Object.fromEntries(Object.entries(data.app_data.settings || {}).filter(([, v]) => v !== null));
+        loadFromCloud({ ...data.app_data, settings });
+        localStorage.setItem(LEDGER_OWNER_KEY, currentUser.id);
+        requestSync();   // 立刻對一次，讓同步的比對基準跟上還原後的內容
         showToast('已成功強制從雲端下載並還原帳本！', 'success');
         onClose();
       } else {
@@ -190,9 +195,8 @@ export default function IdentityModal({ onClose }) {
 
   const handleSave = () => {
     const identity = { themeColor: color, customIcon };
-    localStorage.setItem(APP_IDENTITY_KEY, JSON.stringify(identity));
+    setAppIdentity(identity);
     applyIdentityToDOM(identity);
-    if (typeof triggerSync === 'function') triggerSync();
     showToast('系統設置已儲存並套用');
     onClose();
   };

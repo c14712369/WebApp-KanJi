@@ -25,6 +25,8 @@ export const TRIPS_KEY          = 'sub_mgr_trips';
 export const TRIP_EXCLUDE_KEY   = 'sub_mgr_trip_exclude_merchants';
 export const TRIP_RULES_V2_KEY  = 'sub_mgr_trip_rules_v2_at';
 export const LAST_SYNC_OK_KEY   = 'sub_mgr_last_sync_ok';
+export const LEDGER_OWNER_KEY   = 'sub_mgr_ledger_owner'; // 本機帳本是哪個帳號的
+export const SYNC_BASE_KEY      = 'sub_mgr_sync_base';   // 上次同步成功時的內容（三方合併用，不含明細）
 
 // Default data
 export const DEFAULT_CATS = [

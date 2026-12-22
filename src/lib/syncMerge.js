@@ -58,13 +58,6 @@ export function mergeDeletedIds(local, cloud) {
 }
 
 /**
- * 合併商家分類學習規則：聯集，同 key 以本地為準（使用者剛改的優先）。
- */
-export function mergeMerchantRules(local, cloud) {
-  return { ...(cloud || {}), ...(local || {}) };
-}
-
-/**
  * 一次性資料政策：移除「指定日期以前的手動支出列」。
  * 條件＝ 非 gmail_ 匯入列 且 非收入(type !== 'income') 且 date < cutoff。
  * 保留：收入/薪資、刷卡匯入(gmail_)、cutoff（含）之後的所有列。
@@ -80,19 +73,6 @@ export function purgePreAprilManualExpenses(entries = [], cutoff = '2026-04-01')
     const beforeCutoff = (e.date || '') < cutoff;
     return !(isManualExpense && beforeCutoff);
   });
-}
-
-/**
- * 推送到雲端的整包資料：本機認識的欄位以本機為準，本機不認識的欄位保留雲端的。
- * 背景：推送是整包 upsert。2026-11 外幣／旅程上線前，舊版 App 的匯出沒有 trips，
- * 一推送就把新版寫進雲端的旅程洗掉。之後再加新欄位時，落後一版的裝置也不會再洗掉它。
- * settings 也逐欄合併（同樣理由）。不改動傳入的物件。
- */
-export function buildPushPayload(cloud, local) {
-  const base = cloud && typeof cloud === 'object' ? cloud : {};
-  const out = { ...base, ...local };
-  if (base.settings || local?.settings) out.settings = { ...(base.settings || {}), ...(local?.settings || {}) };
-  return out;
 }
 
 /** 編輯一筆記帳：套用修改並蓋上編輯時間（手動列與匯入列都蓋，跨裝置合併時較晚的編輯優先） */

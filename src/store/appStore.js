@@ -3,7 +3,7 @@ import {
   STORAGE_KEY, CAT_KEY, LIFE_EXP_KEY, LIFE_CAT_KEY, LIFE_INC_CAT_KEY,
   LIFE_BDG_KEY, PROJECTS_KEY, PROJECT_EXP_KEY, PROJECT_CAT_KEY,
   INCOME_KEY, WEALTH_PARAMS_KEY, WEALTH_HOLDINGS_KEY, WEALTH_BANKS_KEY,
-  SALARY_DEFAULT_KEY, DAILY_EXP_KEY, PAYMENT_KEY, FIXED_SORT_KEY, THEME_KEY,
+  SALARY_DEFAULT_KEY, DAILY_EXP_KEY, APP_IDENTITY_KEY, PAYMENT_KEY, FIXED_SORT_KEY, THEME_KEY,
   MERCHANT_RULES_KEY, DELETED_IMPORT_KEY, TRIPS_KEY, TRIP_EXCLUDE_KEY, TRIP_RULES_V2_KEY, LAST_SYNC_OK_KEY,
   DEFAULT_CATS, DEFAULT_LIFE_CATS, DEFAULT_LIFE_INC_CATS,
   DEFAULT_PROJECT_CATS, DEFAULT_PAYMENT_METHODS,
@@ -18,10 +18,30 @@ import {
   TRIP_MIGRATION_MAX,
 } from '../lib/tripMigration';
 import { showToast } from '../lib/utils';
+import { createSafeSet } from '../lib/safeStorage';
+import { deepEqual } from '../lib/threeWayMerge';
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 const load  = (key, fallback) => { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
-const save  = (key, val) => localStorage.setItem(key, JSON.stringify(val));
+const safeSet = createSafeSet(localStorage, () =>
+  setTimeout(() => showToast('這台裝置的儲存空間滿了，請保持連線讓資料存到雲端', 'error', { duration: 6000 }), 0));
+// 記住哪些資料沒存進本機：存不進去時畫面照常更新，但同步的 base 不能跟著存（見 useSync）
+const failedKeys = new Set();
+const saveRaw = (key, str) => { if (safeSet(key, str)) failedKeys.delete(key); else failedKeys.add(key); };
+const save  = (key, val) => saveRaw(key, JSON.stringify(val));
+export const isLocalSaveHealthy = () => failedKeys.size === 0;
+
+// 會跟雲端同步的欄位 → 本機儲存的 key
+const SYNCED_FIELDS = {
+  items: STORAGE_KEY, categories: CAT_KEY,
+  lifeExpenses: LIFE_EXP_KEY, deletedImportIds: DELETED_IMPORT_KEY,
+  lifeCategories: LIFE_CAT_KEY, lifeIncomeCategories: LIFE_INC_CAT_KEY,
+  lifeBudgets: LIFE_BDG_KEY, merchantRules: MERCHANT_RULES_KEY,
+  trips: TRIPS_KEY, tripExcludeMerchants: TRIP_EXCLUDE_KEY, tripRulesV2At: TRIP_RULES_V2_KEY,
+  projects: PROJECTS_KEY, projectExpenses: PROJECT_EXP_KEY, projectCategories: PROJECT_CAT_KEY,
+  wealthHoldings: WEALTH_HOLDINGS_KEY, wealthBankAccounts: WEALTH_BANKS_KEY,
+};
+const LOCAL_SETTINGS = { defaultSalary: SALARY_DEFAULT_KEY, dailyExpenses: DAILY_EXP_KEY, appIdentity: APP_IDENTITY_KEY };
 
 // 同步偵測是否已有 Supabase 登入 session（key 形如 sb-<ref>-auth-token）。
 // 用來決定初始是否顯示開場同步遮罩，避免未登入者也閃一下遮罩。
@@ -84,6 +104,8 @@ const initState = {
   isBootstrapping: hasStoredSupabaseSession(),
   // 雲端同步結果：state 'idle' | 'ok' | 'error' | 'offline'；at＝上次成功時間（存本機，重開還看得到）
   syncStatus: { state: 'idle', at: Number(localStorage.getItem(LAST_SYNC_OK_KEY)) || null, message: '' },
+  // 帳本可以放心自動補記了嗎：有登入的話，要這次開 App 跟雲端對過一次才算
+  ledgerReady: !hasStoredSupabaseSession(),
   // 每 +1 一次就請 useSync 立刻跟雲端對一次（設定頁的「立即同步／重試」）
   syncRequest: 0,
 
@@ -98,7 +120,7 @@ const initState = {
 export const useAppStore = create((set, get) => {
   const stamp = () => {
     const now = Date.now();
-    localStorage.setItem('last_local_update', now.toString());
+    saveRaw('last_local_update', now.toString());
     set({ lastLocalUpdate: now });
   };
 
@@ -112,12 +134,12 @@ export const useAppStore = create((set, get) => {
 
     togglePrivacy: () => {
       const next = !get().isPrivacyMode;
-      localStorage.setItem('privacy_mode', next);
+      saveRaw('privacy_mode', String(next));
       set({ isPrivacyMode: next });
     },
 
     setTheme: (theme) => {
-      localStorage.setItem(THEME_KEY, theme);
+      saveRaw(THEME_KEY, theme);
       set({ theme });
       if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
       else document.documentElement.removeAttribute('data-theme');
@@ -135,7 +157,7 @@ export const useAppStore = create((set, get) => {
       save(STORAGE_KEY, next); stamp(); set({ items: next });
     },
     setCategories: (categories) => { save(CAT_KEY, categories); stamp(); set({ categories }); },
-    setFixedSortMode: (mode) => { localStorage.setItem(FIXED_SORT_KEY, mode); set({ fixedSortMode: mode }); },
+    setFixedSortMode: (mode) => { saveRaw(FIXED_SORT_KEY, mode); set({ fixedSortMode: mode }); },
 
     // ── Life Expenses ──
     setLifeExpenses: (lifeExpenses) => { save(LIFE_EXP_KEY, lifeExpenses); stamp(); set({ lifeExpenses }); },
@@ -178,21 +200,6 @@ export const useAppStore = create((set, get) => {
       save(LIFE_EXP_KEY, rows); save(MERCHANT_RULES_KEY, rules); stamp();
       set({ lifeExpenses: rows, merchantRules: rules });
       return affected;
-    },
-
-    /** 推送前與雲端合併的結果寫回本地（不蓋時間戳，避免觸發再次推送） */
-    applyCloudMerge: ({ lifeExpenses, merchantRules, deletedImportIds = get().deletedImportIds, tripExcludeMerchants, tripRulesV2At }) => {
-      save(LIFE_EXP_KEY, lifeExpenses); save(MERCHANT_RULES_KEY, merchantRules); save(DELETED_IMPORT_KEY, deletedImportIds);
-      const patch = { lifeExpenses, merchantRules, deletedImportIds };
-      if (tripExcludeMerchants !== undefined) {
-        save(TRIP_EXCLUDE_KEY, tripExcludeMerchants);
-        patch.tripExcludeMerchants = tripExcludeMerchants;
-      }
-      if (tripRulesV2At !== undefined) {
-        save(TRIP_RULES_V2_KEY, tripRulesV2At);
-        patch.tripRulesV2At = tripRulesV2At;
-      }
-      set(patch);
     },
 
     // ── Trips（單筆新增／修改／刪除，不拿整份清單覆蓋；刪旅程不動明細，掛在上面的 tripId 會自動退回依日期歸屬）──
@@ -252,76 +259,63 @@ export const useAppStore = create((set, get) => {
 
     // ── Wealth ──
     setWealthHoldings:     (w) => { save(WEALTH_HOLDINGS_KEY, w); stamp(); set({ wealthHoldings: w }); },
+    /** 更新股價：只改這幾檔的價格，不拿抓價前的整份持股去蓋（抓價要好幾秒，期間可能剛同步進新持股） */
+    patchHoldingPrices: (prices) => {
+      if (!Object.keys(prices).length) return;
+      const lastUpdated = new Date().toISOString();
+      const w = get().wealthHoldings.map(h => prices[h.id] == null ? h : { ...h, lastPrice: prices[h.id], lastUpdated });
+      save(WEALTH_HOLDINGS_KEY, w); stamp(); set({ wealthHoldings: w });
+    },
     setWealthBankAccounts: (w) => { save(WEALTH_BANKS_KEY,    w); stamp(); set({ wealthBankAccounts: w }); },
     setWealthParams:       (w) => { save(WEALTH_PARAMS_KEY,   w); stamp(); set({ wealthParams: w }); },
 
     // ── Settings ──
-    setEstimatedIncome: (v) => { localStorage.setItem(INCOME_KEY, v); stamp(); set({ estimatedIncome: v }); },
+    setEstimatedIncome: (v) => { saveRaw(INCOME_KEY, v); stamp(); set({ estimatedIncome: v }); },
+    /** 預設薪資、App 外觀只存本機儲存空間，但要蓋時間戳才會同步；config 傳 null＝清除（留下 cleared 記號，才跟「舊版 App 蓋成空的」分得開） */
+    setDefaultSalary: (config) => { save(SALARY_DEFAULT_KEY, config || { cleared: true }); stamp(); },
+    setAppIdentity:   (identity) => { save(APP_IDENTITY_KEY, identity); stamp(); },
     setPaymentMethods:  (p) => { save(PAYMENT_KEY, p); stamp(); set({ paymentMethods: p }); },
 
     // ── Auth ──
     setCurrentUser: (user) => set({ currentUser: user }),
     setIsSyncing:   (v)    => set({ isSyncing: v }),
     setBootstrapping: (v)  => set({ isBootstrapping: v }),
+    setLedgerReady:   ()   => set({ ledgerReady: true }),
     setSyncStatus: (state, message = '') => {
       if (state === 'ok') {
         const at = Date.now();
-        localStorage.setItem(LAST_SYNC_OK_KEY, String(at));
-        set({ syncStatus: { state, at, message: '' } });
+        saveRaw(LAST_SYNC_OK_KEY, String(at));
+        set({ syncStatus: { state, at, message: '' }, ledgerReady: true });
       } else {
         set({ syncStatus: { ...get().syncStatus, state, message } });
       }
     },
     requestSync: () => set({ syncRequest: get().syncRequest + 1 }),
 
-    // ── Bulk load (用於雲端同步下載後覆寫) ──
+    // ── 套用同步合併後（或雲端還原）的整份資料 ──
+    // 不蓋時間戳：這不是使用者的修改，蓋了會讓每次拉取都多觸發一次上傳
     loadFromCloud: (data) => {
-      if (data.items)                save(STORAGE_KEY,        data.items);
-      if (data.categories)           save(CAT_KEY,            data.categories);
-      if (data.lifeExpenses)         save(LIFE_EXP_KEY,       data.lifeExpenses);
-      if (data.deletedImportIds)     save(DELETED_IMPORT_KEY, data.deletedImportIds);
-      if (data.lifeCategories)       save(LIFE_CAT_KEY,       data.lifeCategories);
-      if (data.lifeIncomeCategories) save(LIFE_INC_CAT_KEY,   data.lifeIncomeCategories);
-      if (data.lifeBudgets)          save(LIFE_BDG_KEY,       data.lifeBudgets);
-      if (data.merchantRules)        save(MERCHANT_RULES_KEY, data.merchantRules);
-      if (data.trips)                save(TRIPS_KEY,          data.trips);
-      if (data.tripExcludeMerchants) save(TRIP_EXCLUDE_KEY,   data.tripExcludeMerchants);
-      const tripRulesV2At = Math.max(get().tripRulesV2At || 0, data.tripRulesV2At || 0);
-      if (tripRulesV2At)             save(TRIP_RULES_V2_KEY,  tripRulesV2At);
-      if (data.projects)             save(PROJECTS_KEY,       data.projects);
-      if (data.projectExpenses)      save(PROJECT_EXP_KEY,    data.projectExpenses);
-      if (data.projectCategories)    save(PROJECT_CAT_KEY,    data.projectCategories);
-      if (data.wealthHoldings)       save(WEALTH_HOLDINGS_KEY,data.wealthHoldings);
-      if (data.wealthBankAccounts)   save(WEALTH_BANKS_KEY,   data.wealthBankAccounts);
-      if (data.settings?.wealthParams)    save(WEALTH_PARAMS_KEY, data.settings.wealthParams);
-      if (data.settings?.estimatedIncome) localStorage.setItem(INCOME_KEY, data.settings.estimatedIncome);
-      if (data.settings?.theme)           localStorage.setItem(THEME_KEY, data.settings.theme);
-
-      const now = Date.now();
-      localStorage.setItem('last_local_update', now.toString());
-
-      set({
-        lastLocalUpdate:      now,
-        items:                data.items                ?? get().items,
-        categories:           data.categories           ?? get().categories,
-        lifeExpenses:         data.lifeExpenses         ?? get().lifeExpenses,
-        deletedImportIds:     data.deletedImportIds     ?? get().deletedImportIds,
-        lifeCategories:       data.lifeCategories       ?? get().lifeCategories,
-        lifeIncomeCategories: data.lifeIncomeCategories ?? get().lifeIncomeCategories,
-        lifeBudgets:          data.lifeBudgets          ?? get().lifeBudgets,
-        merchantRules:        data.merchantRules        ?? get().merchantRules,
-        trips:                data.trips                ?? get().trips,
-        tripExcludeMerchants: data.tripExcludeMerchants ?? get().tripExcludeMerchants,
-        tripRulesV2At,
-        projects:             data.projects             ?? get().projects,
-        projectExpenses:      data.projectExpenses      ?? get().projectExpenses,
-        projectCategories:    data.projectCategories    ?? get().projectCategories,
-        wealthHoldings:       data.wealthHoldings       ?? get().wealthHoldings,
-        wealthBankAccounts:   data.wealthBankAccounts   ?? get().wealthBankAccounts,
-        wealthParams:         data.settings?.wealthParams  ?? get().wealthParams,
-        estimatedIncome:      data.settings?.estimatedIncome ?? get().estimatedIncome,
-        theme:                data.settings?.theme      ?? get().theme,
-      });
+      const patch = {};
+      for (const [field, key] of Object.entries(SYNCED_FIELDS)) {
+        if (data[field] === undefined || deepEqual(data[field], get()[field])) continue;
+        save(key, data[field]);
+        patch[field] = data[field];
+      }
+      const st = data.settings || {};
+      if (st.wealthParams && !deepEqual(st.wealthParams, get().wealthParams)) {
+        save(WEALTH_PARAMS_KEY, st.wealthParams); patch.wealthParams = st.wealthParams;
+      }
+      if (st.estimatedIncome && st.estimatedIncome !== get().estimatedIncome) {
+        saveRaw(INCOME_KEY, st.estimatedIncome); patch.estimatedIncome = st.estimatedIncome;
+      }
+      if (st.theme && st.theme !== get().theme) { saveRaw(THEME_KEY, st.theme); patch.theme = st.theme; }
+      // 這三個只存在本機儲存空間；以前漏了還原，新裝置一同步就把雲端的蓋成空的
+      for (const [field, key] of Object.entries(LOCAL_SETTINGS)) {
+        if (st[field] === undefined) continue;
+        if (st[field] === null) localStorage.removeItem(key);
+        else save(key, st[field]);
+      }
+      if (Object.keys(patch).length) set(patch);
     },
   };
 });

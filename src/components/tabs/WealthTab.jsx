@@ -390,7 +390,7 @@ function WealthChart({ labels, cashData, investData, totalData, targetFV, target
 export default function WealthTab() {
   const {
     wealthHoldings, wealthBankAccounts,
-    setWealthHoldings, setWealthBankAccounts, setWealthParams,
+    setWealthHoldings, setWealthBankAccounts, setWealthParams, patchHoldingPrices,
   } = useAppStore();
   const isPrivacyMode = useAppStore(s => s.isPrivacyMode);
 
@@ -435,11 +435,25 @@ export default function WealthTab() {
   const investPct   = totalAssets > 0 ? Math.round((totalInvest / totalAssets) * 100) : 0;
 
   // ── Save params ──
+  const ownParams = useRef(null);   // 這個畫面自己最後存的那份，用來分辨是不是同步帶進來的
   const saveParams = useCallback((patch = {}) => {
-    const params = { invRate, invMonthly, cashRate, cashMonthly, planGoals, planRetire, cagrSearch, cagrYears, cagrLabel, selectedCagrSymbol: selectedCagrSymbol.current, cagrStatus, ...patch };
-    localStorage.setItem(WEALTH_PARAMS_KEY, JSON.stringify(params));
+    const params = { invRate, invMonthly, cashRate, cashMonthly, planGoals, planRetire, cagrSearch, cagrYears, cagrLabel, selectedCagrSymbol: selectedCagrSymbol.current, cagrStatus, ...(useAppStore.getState().wealthParams || {}), ...patch };
+    ownParams.current = params;
     setWealthParams(params);
   }, [invRate, invMonthly, cashRate, cashMonthly, planGoals, planRetire, cagrSearch, cagrYears, cagrLabel, cagrStatus, setWealthParams]);
+
+  // 頁面開著時別台的修改同步進來 → 畫面跟上，之後存檔才不會拿舊的試算與目標蓋回去
+  const syncedParams = useAppStore(s => s.wealthParams);
+  useEffect(() => {
+    if (!syncedParams || syncedParams === ownParams.current) return;
+    const p = syncedParams;
+    if (p.invRate)     setInvRate(p.invRate);
+    if (p.invMonthly)  setInvMonthly(p.invMonthly);
+    if (p.cashRate)    setCashRate(p.cashRate);
+    if (p.cashMonthly) setCashMonthly(p.cashMonthly);
+    if (p.planGoals)   setPlanGoals(p.planGoals);
+    if (p.planRetire)  setPlanRetire(r => ({ ...r, ...p.planRetire }));
+  }, [syncedParams]);
 
   const allocation = useMemo(() => holdingAllocation(wealthHoldings), [wealthHoldings]);
 
@@ -500,7 +514,7 @@ export default function WealthTab() {
   const removeGoal = async (id) => {
     const g = planGoals.find(x => x.id === id);
     if (!await confirmDialog({ title: '刪除目標', message: `確定要刪除「${g?.name || '此目標'}」嗎？`, confirmText: '刪除' })) return;
-    const next = planGoals.filter(x => x.id !== id);
+    const next = (useAppStore.getState().wealthParams?.planGoals || planGoals).filter(x => x.id !== id);
     setPlanGoals(next); saveParams({ planGoals: next });
   };
   const updateRetire = (patch) => {
@@ -509,10 +523,11 @@ export default function WealthTab() {
   };
   // ── Holdings actions ──
   const handleSaveHolding = (holding) => {
-    const exists = wealthHoldings.some(h => h.id === holding.id);
+    const current = useAppStore.getState().wealthHoldings;   // 視窗開著時可能剛同步進新資料
+    const exists = current.some(h => h.id === holding.id);
     setWealthHoldings(exists
-      ? wealthHoldings.map(h => h.id === holding.id ? holding : h)
-      : [...wealthHoldings, holding]);
+      ? current.map(h => h.id === holding.id ? holding : h)
+      : [...current, holding]);
     setHoldingModal(null);
     showToast(`${holding.symbol} ${exists ? '已更新' : '已新增'}`);
   };
@@ -520,7 +535,7 @@ export default function WealthTab() {
   const handleDeleteHolding = async (id) => {
     const h = wealthHoldings.find(x => x.id === id);
     if (!await confirmDialog({ title: '刪除持股', message: `確定要刪除「${h?.symbol || '此持股'}」嗎？`, confirmText: '刪除' })) return;
-    setWealthHoldings(wealthHoldings.filter(h => h.id !== id));
+    setWealthHoldings(useAppStore.getState().wealthHoldings.filter(h => h.id !== id));
     showToast('已刪除');
   };
 
@@ -531,7 +546,7 @@ export default function WealthTab() {
     try {
       const price = await fetchStockPrice(h.symbol, true);
       if (price !== null) {
-        setWealthHoldings(wealthHoldings.map(x => x.id === id ? { ...x, lastPrice: price, lastUpdated: new Date().toISOString() } : x));
+        patchHoldingPrices({ [id]: price });
         showToast(`${h.symbol} 更新至 NT$ ${maskMoney(price)}`);
       } else {
         showToast(`${h.symbol} 無法取得股價`, 'error');
@@ -561,23 +576,20 @@ export default function WealthTab() {
 
     setIsRefreshing(true);
     if (isManual) showToast('更新中…');
-    const updated = [...wealthHoldings];
-    for (const h of updated) {
+    const prices = {};
+    for (const h of wealthHoldings) {
       try {
         const price = await fetchStockPrice(h.symbol, true);
-        if (price !== null) {
-          h.lastPrice = price;
-          h.lastUpdated = new Date().toISOString();
-        }
+        if (price !== null) prices[h.id] = price;
       } catch (err) {
         console.error(`Failed to refresh ${h.symbol}:`, err);
       }
     }
-    setWealthHoldings(updated);
-    localStorage.setItem('last_wealth_price_update', Date.now().toString());
+    patchHoldingPrices(prices);
+    try { localStorage.setItem('last_wealth_price_update', Date.now().toString()); } catch { /* 空間滿了也要解除更新中 */ }
     setIsRefreshing(false);
     showToast('股價已全部更新');
-  }, [wealthHoldings, setWealthHoldings]);
+  }, [wealthHoldings, patchHoldingPrices]);
 
   // Auto-refresh on mount
   useEffect(() => {
@@ -586,9 +598,10 @@ export default function WealthTab() {
 
   // ── Bank actions ──
   const handleSaveBank = (acc) => {
-    const exists = wealthBankAccounts.find(a => a.id === acc.id);
-    if (exists) setWealthBankAccounts(wealthBankAccounts.map(a => a.id === acc.id ? acc : a));
-    else setWealthBankAccounts([...wealthBankAccounts, acc]);
+    const current = useAppStore.getState().wealthBankAccounts;
+    const exists = current.some(a => a.id === acc.id);
+    if (exists) setWealthBankAccounts(current.map(a => a.id === acc.id ? acc : a));
+    else setWealthBankAccounts([...current, acc]);
     setShowBankModal(false); setEditBankId(null);
     showToast(exists ? '帳戶已更新' : '帳戶已新增');
   };
@@ -596,7 +609,7 @@ export default function WealthTab() {
   const handleDeleteBank = async (id) => {
     const a = wealthBankAccounts.find(x => x.id === id);
     if (!await confirmDialog({ title: '刪除帳戶', message: `確定要刪除「${a?.bankName || '此帳戶'}」嗎？`, confirmText: '刪除' })) return;
-    setWealthBankAccounts(wealthBankAccounts.filter(a => a.id !== id));
+    setWealthBankAccounts(useAppStore.getState().wealthBankAccounts.filter(a => a.id !== id));
     showToast('已刪除');
   };
 

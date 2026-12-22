@@ -58,3 +58,14 @@ export function planSalaryUpdates(expenses, prevConfig, nextConfig, currentYm) {
       },
     }));
 }
+
+/**
+ * 自動補記的列用固定 id：兩台裝置各自補同一個月，合併時才認得出是同一筆，不會變兩筆薪資。
+ * 使用者刪過這個月的 → 回傳 null，不再補（以前每次重開都會補回來）。
+ * force：使用者剛重新儲存設定，刪過也要補；固定 id 會被刪除紀錄擋掉，改用隨機的。
+ */
+export function autoEntryId(kind, ym, deletedIds = [], { force = false, randomId = () => crypto.randomUUID() } = {}) {
+  const id = `auto_${kind}_${ym}`;
+  if (!deletedIds.includes(id)) return id;
+  return force ? randomId() : null;
+}

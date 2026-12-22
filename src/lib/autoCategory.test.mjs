@@ -3,7 +3,7 @@
  * 驗證：即時列同步合併、分類學習規則、本月花費速度。
  */
 import assert from 'node:assert';
-import { isImportedId, mergeLifeExpenses, mergeMerchantRules } from './syncMerge.js';
+import { isImportedId, mergeLifeExpenses } from './syncMerge.js';
 import { merchantKey, learnCategory } from './merchantRules.js';
 import { computeSpendPace } from './spendPace.js';
 import { normalizeSalaryConfig, shouldApplySalaryToMonth, salaryDateForMonth, planSalaryUpdates } from './salarySchedule.js';
@@ -28,10 +28,6 @@ test('雲端已刪除（被帳單取代）的即時列，本地也移除', () =>
   const local = [{ id: 'live_1', amount: 50 }, { id: 'gmail_s', amount: 50 }];
   const cloud = [{ id: 'gmail_s', amount: 50 }];
   assert.deepEqual(mergeLifeExpenses(local, cloud).map(e => e.id), ['gmail_s']);
-});
-test('學習規則合併：聯集、本地優先', () => {
-  assert.deepEqual(mergeMerchantRules({ a: '1', b: '2' }, { b: 'x', c: '3' }), { a: '1', b: '2', c: '3' });
-  assert.deepEqual(mergeMerchantRules(undefined, { c: '3' }), { c: '3' });
 });
 
 console.log('\n[學習規則]');

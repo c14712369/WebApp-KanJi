@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '../../store/appStore';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -10,7 +10,7 @@ import { sortEntries, collapseTripEntries } from '../../lib/lifeGrouping';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useLifeEntryActions } from '../../hooks/useLifeEntryActions';
 import { computeSpendPace } from '../../lib/spendPace';
-import { normalizeSalaryConfig, shouldApplySalaryToMonth, salaryDateForMonth, planSalaryUpdates } from '../../lib/salarySchedule';
+import { normalizeSalaryConfig, shouldApplySalaryToMonth, salaryDateForMonth, planSalaryUpdates, autoEntryId } from '../../lib/salarySchedule';
 import { entryTripId, splitMonthSpend, matchesCatFilter, tripFilterId, tripIdFromFilter, summarizeTrip, pendingEntries, TRIP_COLOR } from '../../lib/trips';
 import { spendOf } from '../../lib/share';
 import { tripEntryDraft } from '../../lib/tripActions';
@@ -86,6 +86,7 @@ const LIFE_SECTIONS = [
 
 // ── Salary Modal ─────────────────────────────────────────────────────────────
 function SalaryModal({ lifeIncomeCategories, lifeExpenses, updateLifeExpense, onSaved, onClose }) {
+  const setDefaultSalary = useAppStore(s => s.setDefaultSalary);
   const saved = (() => { try { return JSON.parse(localStorage.getItem(SALARY_DEFAULT_KEY)); } catch { return null; } })();
   const [amount, setAmount] = useState(saved?.amount || '');
   const [catId,  setCatId]  = useState(saved?.catId  || lifeIncomeCategories[0]?.id || '');
@@ -97,7 +98,7 @@ function SalaryModal({ lifeIncomeCategories, lifeExpenses, updateLifeExpense, on
     const currentYm = localYm();
     const next = { amount: Number(amount), catId, day: parseInt(day), effectiveFrom: currentYm };
     const plan = planSalaryUpdates(lifeExpenses, saved, next, currentYm);
-    localStorage.setItem(SALARY_DEFAULT_KEY, JSON.stringify(next));
+    setDefaultSalary(next);
     if (plan.length) console.log(`薪資設定更新 ${plan.length} 筆自動薪資（${currentYm} 起）:`, plan.map(p => p.id));
     plan.forEach(p => updateLifeExpense(p.id, p.patch));
     showToast(plan.length ? `預設薪資已儲存，已更新 ${plan.length} 筆` : '預設薪資已儲存');
@@ -105,7 +106,7 @@ function SalaryModal({ lifeIncomeCategories, lifeExpenses, updateLifeExpense, on
   };
   const handleClear = async () => {
     if (!await confirmDialog({ title: '清除預設薪資', message: '確定要清除預設薪資設定嗎？', confirmText: '清除' })) return;
-    localStorage.removeItem(SALARY_DEFAULT_KEY);
+    setDefaultSalary(null);
     showToast('已清除'); onClose();
   };
 
@@ -152,6 +153,7 @@ export default function LifeTab() {
     setLifePendingCatId,
     setLifeCategories,
     activeTab, pendingAdd, setPendingAdd,
+    ledgerReady, syncStatus,
   } = useAppStore();
   const { saveEntry, deleteEntry } = useLifeEntryActions();
   const tripCtx = useTripContext();
@@ -226,43 +228,55 @@ export default function LifeTab() {
   }, [lifePendingCatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Auto-apply salary ──
+  // 跟雲端對過再補（可能已經有別台補好的）；每次同步成功也重看一次，剛從別台帶進來的設定才會生效
+  const handledSalaryVersion = useRef(0);
   useEffect(() => {
+    if (!ledgerReady) return;
+    const force = salaryVersion !== handledSalaryVersion.current;   // 使用者剛按了儲存
+    handledSalaryVersion.current = salaryVersion;
     try {
       const raw = JSON.parse(localStorage.getItem(SALARY_DEFAULT_KEY));
-      if (!raw) return;
+      if (!raw || raw.cleared) return;
       const currentYm = localYm();
       const s = normalizeSalaryConfig(raw, currentYm);
       // 舊設定補上生效月份後寫回，之後月份前進時才不會一直往後推
       if (s !== raw) localStorage.setItem(SALARY_DEFAULT_KEY, JSON.stringify(s));
       if (!shouldApplySalaryToMonth(s, ym, currentYm)) return;
-      const alreadyApplied = lifeExpenses.some(e =>
+      // 讀當下的資料，不用這次畫面的：同步剛帶進來的薪資還沒重畫時，會重複補一筆
+      const { lifeExpenses: rows, deletedImportIds } = useAppStore.getState();
+      const alreadyApplied = rows.some(e =>
         (e.date || '').startsWith(ym) && (e._autoSalary || e._salaryDefault)
       );
       if (alreadyApplied) return;
+      const id = autoEntryId('salary', ym, deletedImportIds, { force });
+      if (!id) return;
       addLifeExpense({
-        id: crypto.randomUUID(), type: 'income',
+        id, type: 'income',
         categoryId: s.catId, amount: s.amount,
         date: salaryDateForMonth(ym, s.day),
         note: '薪資 (自動)', _autoSalary: true,
       });
     } catch {}
-  }, [ym, salaryVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ym, salaryVersion, ledgerReady, syncStatus.at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Auto-apply daily expenses ──
   useEffect(() => {
+    if (!ledgerReady) return;
     try {
       const list = JSON.parse(localStorage.getItem(DAILY_EXP_KEY) || '[]');
       list.forEach(rule => {
-        if (!lifeExpenses.some(e => e._autoDailyId === rule.id && (e.date || '').startsWith(ym))) {
+        const { lifeExpenses: rows, deletedImportIds } = useAppStore.getState();
+        const id = autoEntryId(`daily_${rule.id}`, ym, deletedImportIds);
+        if (id && !rows.some(e => e._autoDailyId === rule.id && (e.date || '').startsWith(ym))) {
           addLifeExpense({
-            id: crypto.randomUUID(), type: 'expense',
+            id, type: 'expense',
             categoryId: rule.catId, amount: rule.amount,
             date: ym + '-01', note: rule.name, _autoDailyId: rule.id,
           });
         }
       });
     } catch {}
-  }, [ym]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ym, ledgerReady, syncStatus.at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Computed stats ──
   const tInc   = lifeExpenses.filter(e => e.type === 'income' && (e.date || '').startsWith(ym)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
