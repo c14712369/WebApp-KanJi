@@ -10,7 +10,7 @@ import { sortEntries, collapseTripEntries } from '../../lib/lifeGrouping';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useLifeEntryActions } from '../../hooks/useLifeEntryActions';
 import { computeSpendPace } from '../../lib/spendPace';
-import { normalizeSalaryConfig, shouldApplySalaryToMonth, salaryDateForMonth, planSalaryUpdates, autoEntryId } from '../../lib/salarySchedule';
+import { normalizeSalaryConfig, shouldApplySalaryToMonth, salaryDateForMonth, planSalaryUpdates, autoEntryId, canAutoFillMonth } from '../../lib/salarySchedule';
 import { entryTripId, splitMonthSpend, matchesCatFilter, tripFilterId, tripIdFromFilter, summarizeTrip, pendingEntries, TRIP_COLOR } from '../../lib/trips';
 import { spendOf } from '../../lib/share';
 import { tripEntryDraft } from '../../lib/tripActions';
@@ -261,7 +261,7 @@ export default function LifeTab() {
 
   // ── Auto-apply daily expenses ──
   useEffect(() => {
-    if (!ledgerReady) return;
+    if (!ledgerReady || !canAutoFillMonth(ym, localYm())) return;
     try {
       const list = JSON.parse(localStorage.getItem(DAILY_EXP_KEY) || '[]');
       list.forEach(rule => {

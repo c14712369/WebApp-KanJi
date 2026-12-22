@@ -13,8 +13,13 @@ export function normalizeSalaryConfig(config, currentYm) {
   return { ...config, effectiveFrom: currentYm };
 }
 
+/** 自動補記（薪資、每日固定支出）只到本月：滑到未來月份看一眼不該留下帳，等那個月到了再補。 */
+export function canAutoFillMonth(ym, currentYm) {
+  return ym <= currentYm;
+}
+
 /**
- * 檢視中的月份是否該自動套用薪資：只套用生效月份當月與之後。
+ * 檢視中的月份是否該自動套用薪資：從生效月份到本月。
  * @param {Object|null} config
  * @param {string} ym          檢視中的月份 YYYY-MM
  * @param {string} currentYm   今天所在月份 YYYY-MM
@@ -22,7 +27,7 @@ export function normalizeSalaryConfig(config, currentYm) {
 export function shouldApplySalaryToMonth(config, ym, currentYm) {
   const c = normalizeSalaryConfig(config, currentYm);
   if (!c) return false;
-  return ym >= c.effectiveFrom;
+  return ym >= c.effectiveFrom && canAutoFillMonth(ym, currentYm);
 }
 
 /** 該月入帳日 YYYY-MM-DD；遇週六提前 1 天、週日提前 2 天（入帳在週五）。 */

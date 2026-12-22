@@ -91,11 +91,13 @@ test('舊薪資設定只從目前月份開始，不回補過往月份', () => {
   assert.equal(shouldApplySalaryToMonth(config, '2026-09', '2026-10'), false);
   assert.equal(shouldApplySalaryToMonth(config, '2026-10', '2026-10'), true);
 });
-test('有生效月份的薪資設定只套用該月與未來月份', () => {
+test('有生效月份的薪資設定只套用該月到本月', () => {
   const config = { amount: 52000, catId: 'lc_inc_salary', day: 5, effectiveFrom: '2026-08' };
   assert.equal(shouldApplySalaryToMonth(config, '2026-07', '2026-10'), false);
   assert.equal(shouldApplySalaryToMonth(config, '2026-08', '2026-10'), true);
-  assert.equal(shouldApplySalaryToMonth(config, '2026-11', '2026-10'), true);
+  assert.equal(shouldApplySalaryToMonth(config, '2026-10', '2026-10'), true);
+  // 還沒到的月份不補：滑到未來月份看一眼就會留下一筆薪資
+  assert.equal(shouldApplySalaryToMonth(config, '2026-11', '2026-10'), false);
 });
 test('入帳日遇週末提前到週五', () => {
   assert.equal(salaryDateForMonth('2026-10', 5), '2026-10-05');   // 週一
