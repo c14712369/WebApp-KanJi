@@ -11,6 +11,7 @@ import {
 import { learnCategory } from '../lib/merchantRules';
 import { setTripExclusion as setExclusionIn } from '../lib/tripMerchants';
 import { withEdit } from '../lib/syncMerge';
+import { localYm } from '../lib/nextCharge';
 import { getTripContext } from '../lib/trips';
 import {
   planTripMigration,
@@ -71,7 +72,7 @@ const initState = {
   lifeBudgets:          load(LIFE_BDG_KEY,     {}),
   merchantRules:        load(MERCHANT_RULES_KEY, {}),   // { merchantKey: categoryId }，GAS 匯入時套用
   deletedImportIds:     load(DELETED_IMPORT_KEY, []),   // 使用者刪掉的明細墓碑（手動＋匯入），避免同步/重新匯入讓它復活
-  lifeCurrentMonth: new Date().toISOString().slice(0, 7),
+  lifeCurrentMonth: localYm(),   // 用本地時間：toISOString 是 UTC，每月 1 號早上 8 點前會變成上個月
 
   // 旅程：{ id, name, startDate, endDate, currency }；明細用 tripId 或日期歸屬（見 lib/trips.js）
   trips:                load(TRIPS_KEY, []),

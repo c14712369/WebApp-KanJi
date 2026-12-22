@@ -23,6 +23,9 @@ const daysBetween = (from, to) => Math.round((to - from) / DAY_MS);
 export const toYmd = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
+// 本地時間的 YYYY-MM，預設為本月
+export const localYm = (date = new Date()) => toYmd(date).slice(0, 7);
+
 /**
  * @param {{ cycle: string, startDate?: string, endDate?: string }} item
  * @param {Date} today 已歸零到 00:00 的今天

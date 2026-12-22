@@ -10,6 +10,7 @@ import { sortEntries, collapseTripEntries } from '../../lib/lifeGrouping';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useLifeEntryActions } from '../../hooks/useLifeEntryActions';
 import { computeSpendPace } from '../../lib/spendPace';
+import { localYm } from '../../lib/nextCharge';
 import { normalizeSalaryConfig, shouldApplySalaryToMonth, salaryDateForMonth, planSalaryUpdates, autoEntryId, canAutoFillMonth } from '../../lib/salarySchedule';
 import { entryTripId, splitMonthSpend, matchesCatFilter, tripFilterId, tripIdFromFilter, summarizeTrip, pendingEntries, TRIP_COLOR } from '../../lib/trips';
 import { spendOf } from '../../lib/share';
@@ -21,11 +22,6 @@ import CalendarView from './CalendarView';
 import EntrySheet from './EntrySheet';
 import TripEntriesSheet from './TripEntriesSheet';
 import '../../entry-sheet.css';
-
-const localYm = () => {
-  const d = new Date();
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-};
 
 // 進度條：從 0 滑動至目標寬度
 function BarFill({ value, className, id }) {

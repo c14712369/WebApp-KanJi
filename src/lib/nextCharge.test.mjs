@@ -3,7 +3,7 @@
  * 驗證固定支出「下次扣款日」計算。
  */
 import assert from 'node:assert';
-import { getNextCharge, toYmd } from './nextCharge.js';
+import { getNextCharge, toYmd, localYm } from './nextCharge.js';
 
 let passed = 0, failed = 0;
 const test = (name, fn) => {
@@ -14,6 +14,11 @@ const d = (s) => { const [y, m, dd] = s.split('-').map(Number); return new Date(
 const ymd = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const next = (item, today) => { const r = getNextCharge(item, d(today)); return r && { date: ymd(r.date), daysLeft: r.daysLeft }; };
 
+test('本月用本地時間：1 號凌晨到早上 8 點前也是新的月份', () => {
+  assert.equal(localYm(new Date(2027, 0, 1, 0, 30)), '2027-01');
+  assert.equal(localYm(new Date(2027, 0, 1, 7, 59)), '2027-01');
+  assert.equal(localYm(new Date(2026, 11, 31, 23, 59)), '2026-12');
+});
 test('每月：本月扣款日未到 → 本月', () => {
   assert.deepStrictEqual(next({ cycle: 'monthly', startDate: '2023-06-15' }, '2026-10-08'), { date: '2026-10-15', daysLeft: 7 });
 });
