@@ -539,21 +539,16 @@ export default function CalendarView({
               <span className="kms-icon-top" />
               <span className="kms-icon-num">{monthNum}</span>
             </span>
-            <span className="kms-main">
-              <span className="kms-title">每月統計</span>
-              <span className="kms-sub">
-                {monthSummary.isCurrentMonth ? '還能花' : '結餘'}
-                <b className={monthSummary.remain < 0 ? 'is-neg' : 'is-pos'}>
-                  {monthSummary.remain < 0 ? '−' : ''}$<AnimatedNumber value={Math.abs(Math.round(monthSummary.remain))} format={fmtIncome} />
-                </b>
-              </span>
+            <span className="kms-title">每月統計</span>
+            <span className="kms-expense">$<AnimatedNumber value={Math.round(monthSummary.expense)} format={fmtExpense} /></span>
+            <span className="kms-sub">
+              {monthSummary.isCurrentMonth ? '還能花' : '結餘'}
+              <b className={monthSummary.remain < 0 ? 'is-neg' : 'is-pos'}>
+                {monthSummary.remain < 0 ? '−' : ''}$<AnimatedNumber value={Math.abs(Math.round(monthSummary.remain))} format={fmtIncome} />
+              </b>
             </span>
-            <span className="kms-side">
-              <span className="is-expense">$<AnimatedNumber value={Math.round(monthSummary.expense)} format={fmtExpense} /></span>
-              <span className="kms-dot" aria-hidden="true">•</span>
-              <span className="is-income">$<AnimatedNumber value={Math.round(monthSummary.income)} format={fmtIncome} /></span>
-              <i className="fa-solid fa-chevron-right kms-chevron" aria-hidden="true"></i>
-            </span>
+            <span className="kms-income">$<AnimatedNumber value={Math.round(monthSummary.income)} format={fmtIncome} /></span>
+            <i className="fa-solid fa-chevron-right kms-chevron" aria-hidden="true"></i>
           </button>
         )}
 

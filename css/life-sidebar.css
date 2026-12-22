@@ -71,7 +71,7 @@
 
 .life-section-btn.active {
     background: transparent;
-    color: #fff;
+    color: var(--on-primary);
 }
 
 .life-section-indicator {

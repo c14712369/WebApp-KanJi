@@ -219,11 +219,18 @@ export default function LifeTab() {
     }
   }, [selectedCatId]);
 
+  // 點分類（或旅程、全部支出）→ 看整個月；分類金額是整月的，停在單日會看到空白
+  const openCategory = (id) => {
+    if (navigator.vibrate) navigator.vibrate(50);
+    setSelectedCatId(id);
+    setSelectedCalDate(null);
+    setLifeView('exp');
+  };
+
   // Apply cross-tab category filter (from AnalysisTab click)
   useEffect(() => {
     if (!lifePendingCatId) return;
-    setSelectedCatId(lifePendingCatId);
-    setLifeView('exp');
+    openCategory(lifePendingCatId);
     setLifePendingCatId(null);
   }, [lifePendingCatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -593,7 +600,7 @@ export default function LifeTab() {
               <div className="life-sidebar" style={{ width: '100%' }}>
                 <div className="life-cat-list" style={{ overflowY: 'auto' }}>
                   <div className={`life-cat-row${selectedCatId === null ? ' active' : ''}`}
-                    onClick={() => { if (navigator.vibrate) navigator.vibrate(50); setSelectedCatId(null); setLifeView('exp'); }}>
+                    onClick={() => openCategory(null)}>
                     <div className="life-cat-row-left">
                       <div className="life-cat-dot" style={{ background: 'var(--text-muted)' }}></div>
                       <div className="life-cat-row-info"><div className="life-cat-row-name">全部支出</div></div>
@@ -607,7 +614,7 @@ export default function LifeTab() {
                     return (
                       <div key={cat.id}
                         className={`life-cat-row${selectedCatId === cat.id ? ' active' : ''}${cat.isOver ? ' over-budget-row' : ''}`}
-                        onClick={() => { if (navigator.vibrate) navigator.vibrate(50); setSelectedCatId(cat.id); setLifeView('exp'); }}>
+                        onClick={() => openCategory(cat.id)}>
                         <div className="life-cat-row-left">
                           <div className="life-cat-dot" style={{ background: cat.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             {cat.icon && <IconRenderer name={cat.icon} size={14} color={cat.iconColor || "#fff"} />}
@@ -636,7 +643,7 @@ export default function LifeTab() {
                   {monthSplit.trips.map(t => (
                     <div key={t.id}
                       className={`life-cat-row is-trip${selectedCatId === tripFilterId(t.id) ? ' active' : ''}`}
-                      onClick={() => { if (navigator.vibrate) navigator.vibrate(50); setSelectedCatId(tripFilterId(t.id)); setLifeView('exp'); }}>
+                      onClick={() => openCategory(tripFilterId(t.id))}>
                       <div className="life-cat-row-left">
                         <div className="life-cat-dot" style={{ background: TRIP_COLOR, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           <i className="fa-solid fa-plane" style={{ color: '#fff', fontSize: '0.62rem' }} aria-hidden="true"></i>

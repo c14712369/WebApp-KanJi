@@ -13,7 +13,6 @@
 }
 
 .kk-sheet {
-    --font-num: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
     position: fixed;
     left: 0;
     right: 0;

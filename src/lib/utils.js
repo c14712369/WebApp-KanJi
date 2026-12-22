@@ -1,6 +1,7 @@
 // ====== src/lib/utils.js ======
 import { useAppStore } from '../store/appStore';
 import { fetchRateToTWD } from './fx';
+import { getBillingDateForMonth, calculateExpenseForMonth } from './fixedCost';
 
 // ─── 純工具函式 ──────────────────────────────────────────────────────────────
 
@@ -41,72 +42,7 @@ export function maskMoney(val, isMasked = useAppStore.getState().isPrivacyMode) 
   return Number(val).toLocaleString();
 }
 
-export function toMonthlyAmount(item) {
-  const base = Number(item.originalAmount || item.amount) || 0;
-  const rate  = Number(item.exchangeRate) || 1;
-  const twd   = base * rate;
-  switch (item.cycle) {
-    case 'daily':       return twd * (365 / 12);
-    case 'weekly':      return twd * (52 / 12);
-    case 'monthly':     return twd;
-    case 'bimonthly':   return twd / 2;
-    case 'quarterly':   return twd / 3;
-    case 'half-yearly': return twd / 6;
-    case 'yearly':      return twd / 12;
-    case 'fixed':       return 0;
-    default:            return twd;
-  }
-}
-
-// 計算某月 (ym = "YYYY-MM") 應計入生活費結餘的固定支出總額。
-// 僅納入：付款方式為「現金」、週期為每月、且該月落在項目有效期間內的項目。
-// 信用卡項目會透過 Gmail 記帳自動匯入明細（已含在生活支出），故不在此重複計入。
-export function getFixedLifeMonthly(items, ym) {
-  if (!ym || !Array.isArray(items)) return 0;
-  const [y, m] = ym.split('-').map(Number);
-  const monthStart = new Date(y, m - 1, 1);
-  const monthEnd   = new Date(y, m, 0); // 該月最後一天
-  return items.reduce((sum, item) => {
-    if (item.paymentMethod !== 'cash' || item.cycle !== 'monthly') return sum;
-    const start = item.startDate ? new Date(item.startDate) : null;
-    if (start && start > monthEnd) return sum;            // 尚未開始
-    const end = item.endDate ? new Date(item.endDate) : null;
-    if (end && end < monthStart) return sum;              // 已結束
-    return sum + toMonthlyAmount(item);
-  }, 0);
-}
-
-export function getBillingDateForMonth(item, year, month) {
-  if (!item.startDate) return null;
-  const startDay = parseInt(item.startDate.split('-')[2], 10);
-  const lastDay  = new Date(year, month, 0).getDate();
-  const day      = Math.min(startDay, lastDay);
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-export function calculateExpenseForMonth(item, year, month) {
-  const ym    = `${year}-${String(month).padStart(2, '0')}`;
-  const mStart = new Date(year, month - 1, 1);
-  const mEnd   = new Date(year, month, 0);
-  const start  = new Date(item.startDate);
-  if (start > mEnd) return 0;
-  if (item.endDate && new Date(item.endDate) < mStart) return 0;
-
-  const base = Number(item.amount) || 0;
-  const daysInMonth = mEnd.getDate();
-
-  switch (item.cycle) {
-    case 'monthly':     return base;
-    case 'yearly':      return base / 12;
-    case 'fixed':       return item.startDate?.startsWith(ym) ? base : 0;
-    case 'quarterly':   return (month - 1) % 3 === 0 ? base : 0;
-    case 'half-yearly': return (month - 1) % 6 === 0 ? base : 0;
-    case 'daily':       return base * daysInMonth;
-    case 'weekly':      return base * (daysInMonth / 7);
-    case 'bimonthly':   return (month % 2 === 1) ? base : 0;
-    default:            return base;
-  }
-}
+export { toMonthlyAmount, getFixedLifeMonthly, getBillingDateForMonth, calculateExpenseForMonth } from './fixedCost';
 
 // ─── Toast ──────────────────────────────────────────────────────────────────
 
@@ -124,8 +60,8 @@ export function showToast(message, type = 'success', opts = {}) {
 
   Object.assign(toast.style, {
     position: 'fixed', bottom: '80px', left: '50%', transform: 'translateX(-50%)',
-    background: type === 'error' ? '#D46060' : 'var(--primary-color)',
-    color: '#fff', padding: hasAction ? '10px 14px 10px 18px' : '10px 20px', borderRadius: '8px',
+    background: type === 'error' ? 'color-mix(in srgb, var(--danger-color) 84%, #000)' : 'var(--primary-color)',
+    color: type === 'error' ? '#fff' : 'var(--on-primary)', padding: hasAction ? '10px 14px 10px 18px' : '10px 20px', borderRadius: '8px',
     zIndex: 9999, fontSize: '0.9rem',
     whiteSpace: hasAction ? 'normal' : 'nowrap',
     boxShadow: '0 4px 12px rgba(0,0,0,0.2)', opacity: 0, transition: 'opacity 0.2s',
@@ -163,9 +99,9 @@ export function showToast(message, type = 'success', opts = {}) {
     Object.assign(btn.style, {
       flex: '0 0 auto',
       whiteSpace: 'nowrap',
-      background: 'rgba(255,255,255,0.22)',
-      color: '#fff',
-      border: '1px solid rgba(255,255,255,0.35)',
+      background: 'transparent',
+      color: 'inherit',
+      border: '1px solid color-mix(in srgb, currentColor 50%, transparent)',
       borderRadius: '6px',
       padding: '5px 12px',
       minHeight: '32px',

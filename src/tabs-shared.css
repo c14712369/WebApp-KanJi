@@ -110,8 +110,6 @@
     --cal-pitch: calc(var(--cal-cell-h) + var(--cal-row-gap));
     --cal-ease: cubic-bezier(0.32, 0.72, 0, 1);
     --cal-dur: 0.34s;
-    /* 數字統一用系統字（SF / Segoe），避免粗細不同時一半落到明體、一半落到黑體 */
-    --font-num: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -591,9 +589,12 @@
 /* ── 每月統計（清單頂端，點進總覽） ── */
 .kakei-month-summary {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
+    /* 圖示｜標題、還能花｜支出、收入（上下疊）｜箭頭：金額不再並排，360px 寬也放得下 */
+    grid-template-columns: 44px minmax(0, 1fr) auto auto;
+    grid-template-rows: repeat(2, auto);
+    align-content: center;
+    align-items: baseline;
+    gap: 4px 12px;
     width: 100%;
     margin: 4px 0 6px;
     padding: 10px 12px;
@@ -620,6 +621,8 @@
 /* 小日曆圖示：上緣一條色帶＋月份數字 */
 .kms-icon {
     position: relative;
+    grid-row: 1 / -1;
+    align-self: center;
     display: grid;
     place-items: center;
     width: 44px;
@@ -649,32 +652,28 @@
     font-variant-numeric: tabular-nums;
 }
 
-.kms-main {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-}
-
 .kms-title {
     font-size: 1rem;
     font-weight: 600;
     line-height: 1.2;
+    white-space: nowrap;
 }
 
-/* 放不下時以「…」截斷，不壓到右側的支出・收入數字 */
 .kms-sub {
-    display: block;
+    grid-column: 2;
+    grid-row: 2;
     overflow: hidden;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
+    line-height: 1.3;
     color: var(--text-muted);
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.kms-sub b { margin-left: 6px; }
-
 .kms-sub b {
+    margin-left: 6px;
+    font-family: var(--font-num);
+    font-size: 0.95rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
@@ -682,27 +681,25 @@
 .kms-sub b.is-pos { color: var(--income-ink); }
 .kms-sub b.is-neg { color: var(--expense-ink); }
 
-.kms-side {
+.kms-expense,
+.kms-income {
+    grid-column: 3;
     font-family: var(--font-num);
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 1rem;
+    font-size: 0.95rem;
     font-weight: 600;
+    line-height: 1.2;
+    text-align: right;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
-.kms-side .is-expense { color: var(--expense-ink); }
-.kms-side .is-income { color: var(--income-ink); }
-
-.kms-dot {
-    color: var(--text-muted);
-    font-weight: 400;
-}
+.kms-expense { grid-row: 1; color: var(--expense-ink); }
+.kms-income { grid-row: 2; color: var(--income-ink); }
 
 .kms-chevron {
-    margin-left: 2px;
+    grid-column: 4;
+    grid-row: 1 / -1;
+    align-self: center;
     font-size: 0.72rem;
     color: var(--text-muted);
 }

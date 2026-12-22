@@ -6,6 +6,7 @@ import { useTripContext } from '../../hooks/useTripContext';
 import { Chart, registerables } from 'chart.js';
 import { useAppStore } from '../../store/appStore';
 import { calculateExpenseForMonth, prefetchFXRates, showToast, formatAmount } from '../../lib/utils';
+import { calculateExpenseForYear } from '../../lib/fixedCost';
 import ChartEmpty from '../ui/ChartEmpty';
 import { sumProjectExpenses, projectExpenseYears } from '../../lib/projectSpend';
 import { lifeMonthOverMonth } from '../../lib/monthCompare';
@@ -18,30 +19,6 @@ function getMonthlyFixedTotal(items, ym) {
   if (!ym || !items?.length) return 0;
   const [y, m] = ym.split('-').map(Number);
   return items.reduce((s, item) => s + calculateExpenseForMonth(item, y, m), 0);
-}
-
-function calculateExpenseForYear(item, year) {
-  const start     = new Date(item.startDate);
-  const end       = item.endDate ? new Date(item.endDate) : new Date(9999, 11, 31);
-  const yearStart = new Date(year, 0, 1);
-  const yearEnd   = new Date(year, 11, 31);
-  if (start > yearEnd || end < yearStart) return 0;
-
-  if (item.cycle === 'fixed') {
-    return start.getFullYear() === year ? item.amount : 0;
-  }
-
-  const steps = { monthly: 1, quarterly: 3, 'half-yearly': 6, yearly: 12, bimonthly: 2 };
-  const inc = steps[item.cycle];
-  if (!inc) return 0;
-
-  let total = 0;
-  let d = new Date(start);
-  while (d <= yearEnd) {
-    if (d >= yearStart && d <= end) total += item.amount;
-    d.setMonth(d.getMonth() + inc);
-  }
-  return total;
 }
 
 function getLifeIncomeForMonth(lifeExpenses, ym) {
